@@ -32,12 +32,30 @@ exports.login = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ message: 'Mật khẩu không chính xác' });
 
-    // Tạo JWT Token trả về cho khách lưu lại ở Frontend
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1d' });
+    // 1. Tạo JWT Token (Nên tăng thời hạn lên đồng bộ với Cookie, ví dụ: 7 ngày)
+    const token = jwt.sign(
+      { id: user._id, role: user.role }, 
+      process.env.JWT_SECRET, 
+      { expiresIn: '7d' }
+    );
 
+    // 2. Gửi token vào HttpOnly Cookie bảo mật
+    res.cookie('token', token, {
+      httpOnly: true,                 // Chặn JavaScript đọc token (Chống XSS hoàn hảo)
+      secure: false,                  // Để false khi chạy localhost (Khi nào lên production có HTTPS thì bật true)
+      sameSite: 'lax',                // Cấu hình phù hợp cho môi trường dev kết nối giữa port 5173 và 5000
+      maxAge: 7 * 24 * 60 * 60 * 1000 // Hết hạn sau 7 ngày (Tính bằng mili-giây)
+    });
+
+    // 3. Trả về thông tin user (Không chứa token trong phần JSON này nữa)
     res.json({
-      token,
-      user: { id: user._id, name: user.name, email: user.email, role: user.role }
+      message: 'Đăng nhập thành công',
+      user: { 
+        id: user._id, 
+        name: user.name, 
+        email: user.email, 
+        role: user.role 
+      }
     });
   } catch (error) {
     res.status(500).json({ message: 'Lỗi server' });
