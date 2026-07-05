@@ -1,0 +1,6 @@
+# Bỏ qua node_modules ở tất cả các cấp thư mục
+node_modules/
+
+# Bỏ qua file chứa thông tin bảo mật, mật khẩu database đám mây
+.env
+.env.local
