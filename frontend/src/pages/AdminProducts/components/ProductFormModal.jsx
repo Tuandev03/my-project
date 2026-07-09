@@ -1,10 +1,11 @@
-// src/pages/Admin/ProductFormModal.jsx
 import React, { useEffect } from "react";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 
 const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
-  // 1. Định nghĩa Schema Validation
+  // Định nghĩa mảng 5 size cố định hệ thống hỗ trợ
+  const AVAILABLE_SIZES = ["S", "M", "L", "XL", "XXL"];
+
   const productValidationSchema = Yup.object({
     name: Yup.string().trim().required("Vui lòng nhập tên áo dài"),
     category: Yup.string().required("Vui lòng chọn danh mục"),
@@ -15,12 +16,17 @@ const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
     description: Yup.string().trim(),
     material: Yup.string().trim(),
     color: Yup.string().trim(),
-    status: Yup.string().required("Vui lòng chọn trạng thái ban đầu"),
-    sizes: Yup.array().min(1, "Vui lòng chọn ít nhất một kích cỡ (Size)"),
-    imagesInput: Yup.string().trim().required("Vui lòng nhập ít nhất một link ảnh"),
+    imagesInput: Yup.string()
+      .trim()
+      .required("Vui lòng nhập ít nhất một link ảnh"),
+    // Validate mảng sizes phải có ít nhất 1 size có số lượng lớn hơn 0
+    sizes: Yup.array().test(
+      "at-least-one-stock",
+      "Vui lòng nhập số lượng (lớn hơn 0) cho ít nhất một kích cỡ",
+      (sizes) => sizes && sizes.some((s) => s.totalStock > 0),
+    ),
   });
 
-  // 2. Cấu hình Formik ban đầu
   const formik = useFormik({
     initialValues: {
       name: "",
@@ -29,47 +35,72 @@ const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
       description: "",
       material: "",
       color: "",
-      status: "Chưa thuê",
-      sizes: [],
+      // Chuẩn hóa initialValues chứa sẵn cấu trúc mảng 5 size với số lượng bằng 0
+      sizes: AVAILABLE_SIZES.map((sz) => ({
+        size: sz,
+        totalStock: 0,
+        rentedCount: 0,
+      })),
       imagesInput: "",
     },
     validationSchema: productValidationSchema,
     onSubmit: async (values, { setSubmitting }) => {
-      await onSubmit(values);
-      setSubmitting(false);
+      try {
+        const finalValues = {
+          ...values,
+          images: values.imagesInput
+            .split(",")
+            .map((img) => img.trim())
+            .filter(Boolean),
+          // Lọc bỏ các size không nhập hàng (totalStock = 0) trước khi gửi lên Backend
+          sizes: values.sizes
+            .filter((s) => s.totalStock > 0)
+            .map((s) => ({
+              size: s.size,
+              totalStock: Number(s.totalStock),
+              rentedCount: Number(s.rentedCount || 0),
+            })),
+        };
+
+        delete finalValues.imagesInput;
+        await onSubmit(finalValues);
+      } catch (error) {
+        console.error("Lỗi modal form:", error);
+      } finally {
+        setSubmitting(false);
+      }
     },
   });
 
-  // 3. Lắng nghe thay đổi khi sửa sản phẩm để đổ dữ liệu vào Form
+  // Theo dõi khi bấm Sửa hoặc Đóng/Mở Modal để nạp data
   useEffect(() => {
     if (editingProduct) {
+      // Map dữ liệu từ Backend trả về vào đúng cấu trúc hiển thị của Formik
+      const mappedSizes = AVAILABLE_SIZES.map((sz) => {
+        const found = (editingProduct.sizes || []).find((s) => s.size === sz);
+        return {
+          size: sz,
+          totalStock: found ? found.totalStock : 0,
+          rentedCount: found ? found.rentedCount : 0,
+        };
+      });
+
       formik.setValues({
-        name: editingProduct.name,
-        category: editingProduct.category,
-        pricePerDay: editingProduct.pricePerDay,
+        name: editingProduct.name || "",
+        category: editingProduct.category || "Áo Dài Cưới",
+        pricePerDay: editingProduct.pricePerDay || "",
         description: editingProduct.description || "",
         material: editingProduct.material || "",
         color: editingProduct.color || "",
-        status: editingProduct.status,
-        sizes: editingProduct.sizes || [],
-        imagesInput: editingProduct.images ? editingProduct.images.join(", ") : "",
+        sizes: mappedSizes,
+        imagesInput: editingProduct.images
+          ? editingProduct.images.join(", ")
+          : "",
       });
     } else {
       formik.resetForm();
     }
   }, [editingProduct, isOpen]);
-
-  // Xử lý Checkbox của Size linh hoạt
-  const handleSizeChange = (e) => {
-    const { value, checked } = e.target;
-    let currentSizes = [...formik.values.sizes];
-    if (checked) {
-      currentSizes.push(value);
-    } else {
-      currentSizes = currentSizes.filter((s) => s !== value);
-    }
-    formik.setFieldValue("sizes", currentSizes);
-  };
 
   if (!isOpen) return null;
 
@@ -78,15 +109,25 @@ const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto border border-gray-100">
         <div className="p-6 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white z-10">
           <h3 className="text-xl font-black text-gray-900 uppercase">
-            {editingProduct ? "Cập nhật thông tin áo dài" : "Thêm áo dài mới vào kho"}
+            {editingProduct
+              ? "Cập nhật kho số lượng áo dài"
+              : "Nhập mẫu áo dài mới"}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl font-semibold outline-none">&times;</button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-2xl font-semibold outline-none"
+          >
+            &times;
+          </button>
         </div>
 
         <form onSubmit={formik.handleSubmit} className="p-6 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Tên Áo Dài *</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Tên Áo Dài *
+              </label>
               <input
                 type="text"
                 disabled={formik.isSubmitting}
@@ -94,12 +135,22 @@ const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
                 placeholder="Ví dụ: Áo Dài Gấm Đỏ Thêu Long Phụng"
                 {...formik.getFieldProps("name")}
               />
-              {formik.touched.name && formik.errors.name && <span className="text-red-500 text-xs mt-1 block font-medium">{formik.errors.name}</span>}
+              {formik.touched.name && formik.errors.name && (
+                <span className="text-red-500 text-xs mt-1 block font-medium">
+                  {formik.errors.name}
+                </span>
+              )}
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Danh mục *</label>
-              <select disabled={formik.isSubmitting} className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-white" {...formik.getFieldProps("category")}>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Danh mục *
+              </label>
+              <select
+                disabled={formik.isSubmitting}
+                className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                {...formik.getFieldProps("category")}
+              >
                 <option value="Áo Dài Cưới">Áo Dài Cưới</option>
                 <option value="Áo Dài Cách Tân">Áo Dài Cách Tân</option>
                 <option value="Áo Dài Lễ Hội">Áo Dài Lễ Hội</option>
@@ -108,72 +159,140 @@ const ProductFormModal = ({ isOpen, onClose, editingProduct, onSubmit }) => {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Giá thuê / Ngày (VND) *</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Giá thuê / Ngày (VND) *
+              </label>
               <input
                 type="number"
                 disabled={formik.isSubmitting}
                 className={`w-full px-4 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500 ${formik.touched.pricePerDay && formik.errors.pricePerDay ? "border-red-500" : "border-gray-300"}`}
-                placeholder="Ví dụ: 250000"
                 {...formik.getFieldProps("pricePerDay")}
               />
-              {formik.touched.pricePerDay && formik.errors.pricePerDay && <span className="text-red-500 text-xs mt-1 block font-medium">{formik.errors.pricePerDay}</span>}
+              {formik.touched.pricePerDay && formik.errors.pricePerDay && (
+                <span className="text-red-500 text-xs mt-1 block font-medium">
+                  {formik.errors.pricePerDay}
+                </span>
+              )}
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Chất liệu</label>
-              <input type="text" disabled={formik.isSubmitting} className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" placeholder="Lụa, Gấm, Nhung..." {...formik.getFieldProps("material")} />
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Chất liệu
+              </label>
+              <input
+                type="text"
+                disabled={formik.isSubmitting}
+                className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Lụa, Gấm..."
+                {...formik.getFieldProps("material")}
+              />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Màu sắc</label>
-              <input type="text" disabled={formik.isSubmitting} className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" placeholder="Đỏ thắm, Vàng hoàng kim..." {...formik.getFieldProps("color")} />
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Màu sắc
+              </label>
+              <input
+                type="text"
+                disabled={formik.isSubmitting}
+                className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Đỏ, Vàng..."
+                {...formik.getFieldProps("color")}
+              />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Danh sách link ảnh phụ (Cách nhau bằng dấu phẩy ",") *</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Danh sách link ảnh phụ (Cách nhau bằng dấu phẩy ",") *
+              </label>
               <textarea
                 rows="2"
                 disabled={formik.isSubmitting}
                 className={`w-full px-4 py-2 border rounded-xl outline-none focus:ring-2 focus:ring-blue-500 ${formik.touched.imagesInput && formik.errors.imagesInput ? "border-red-500" : "border-gray-300"}`}
-                placeholder="https://anh1.png, https://anh2.png"
+                placeholder="https://link1.png, https://link2.png"
                 {...formik.getFieldProps("imagesInput")}
               />
-              {formik.touched.imagesInput && formik.errors.imagesInput && <span className="text-red-500 text-xs mt-1 block font-medium">{formik.errors.imagesInput}</span>}
+              {formik.touched.imagesInput && formik.errors.imagesInput && (
+                <span className="text-red-500 text-xs mt-1 block font-medium">
+                  {formik.errors.imagesInput}
+                </span>
+              )}
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Kích cỡ sẵn có (Sizes) *</label>
-              <div className="flex gap-4 mt-2">
-                {["S", "M", "L", "XL", "XXL"].map((size) => (
-                  <label key={size} className="inline-flex items-center space-x-2 font-bold text-gray-700 cursor-pointer">
-                    <input type="checkbox" value={size} disabled={formik.isSubmitting} checked={formik.values.sizes.includes(size)} onChange={handleSizeChange} className="w-5 h-5 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500" />
-                    <span>{size}</span>
-                  </label>
+            {/* 🛠️ KHU VỰC NHẬP SỐ LƯỢNG CHO TỪNG SIZE KHÔNG DÙNG CHECKBOX */}
+            <div className="md:col-span-2 bg-slate-50 p-4 rounded-xl border border-gray-200">
+              <label className="block text-sm font-black text-slate-800 mb-3 uppercase tracking-wider">
+                Số lượng tồn kho theo từng Size *
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                {formik.values.sizes.map((item, index) => (
+                  <div
+                    key={item.size}
+                    className="bg-white p-3 rounded-xl border border-gray-200 shadow-sm flex flex-col items-center"
+                  >
+                    <span className="text-sm font-bold text-gray-900 mb-1.5">
+                      Size {item.size}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={formik.isSubmitting}
+                      className="w-full px-2 py-1 text-center border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                      value={item.totalStock === 0 ? "" : item.totalStock}
+                      placeholder="0"
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10) || 0;
+                        formik.setFieldValue(`sizes[${index}].totalStock`, val);
+                      }}
+                    />
+                    {editingProduct && (
+                      <span className="text-[10px] text-gray-500 mt-1">
+                        Đang thuê: {item.rentedCount}
+                      </span>
+                    )}
+                  </div>
                 ))}
               </div>
-              {formik.touched.sizes && formik.errors.sizes && <span className="text-red-500 text-xs mt-1 block font-medium">{formik.errors.sizes}</span>}
+              {formik.touched.sizes && formik.errors.sizes && (
+                <span className="text-red-500 text-xs mt-2 block font-medium text-center">
+                  {formik.errors.sizes}
+                </span>
+              )}
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Trạng thái kho hàng *</label>
-              <select disabled={formik.isSubmitting} className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 bg-white" {...formik.getFieldProps("status")}>
-                <option value="Chưa thuê">Chưa thuê (Sẵn sàng)</option>
-                <option value="Đã thuê">Đã thuê</option>
-                <option value="Đang giặt ủi">Đang giặt ủi</option>
-                <option value="Bảo dưỡng">Bảo dưỡng (Hỏng hóc)</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-sm font-semibold text-gray-700 mb-1">Mô tả sản phẩm</label>
-              <textarea rows="3" disabled={formik.isSubmitting} className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" placeholder="Thông tin chi tiết về thêu hoa văn, form dáng..." {...formik.getFieldProps("description")} />
+              <label className="block text-sm font-semibold text-gray-700 mb-1">
+                Mô tả sản phẩm
+              </label>
+              <textarea
+                rows="2"
+                disabled={formik.isSubmitting}
+                className="w-full px-4 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Thông tin chi tiết sản phẩm..."
+                {...formik.getFieldProps("description")}
+              />
             </div>
           </div>
 
           <div className="flex justify-end space-x-3 border-t border-gray-100 pt-4 mt-6">
-            <button type="button" onClick={onClose} disabled={formik.isSubmitting} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-all">Hủy bỏ</button>
-            <button type="submit" disabled={formik.isSubmitting} className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold rounded-xl shadow-md transition-all">
-              {formik.isSubmitting ? "Đang xử lý..." : editingProduct ? "Cập Nhật" : "Lưu Sản Phẩm"}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={formik.isSubmitting}
+              className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl"
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="submit"
+              disabled={formik.isSubmitting}
+              className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold rounded-xl shadow-md"
+            >
+              {formik.isSubmitting
+                ? "Đang xử lý..."
+                : editingProduct
+                  ? "Cập Nhật Kho"
+                  : "Lưu Sản Phẩm"}
             </button>
           </div>
         </form>
