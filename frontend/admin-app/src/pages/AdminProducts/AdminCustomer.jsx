@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import CustomerHistoryModal from "../../pages/AdminProducts/components/CustomerHistoryModal";
+import CustomerHistoryModal from "./components/CustomerHistoryModal";
 
 const AdminCustomer = () => {
   const [customers, setCustomers] = useState([]);

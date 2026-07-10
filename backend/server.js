@@ -14,14 +14,14 @@ app.use(
   cors({
     origin: "http://localhost:5173",
     credentials: true, // BẮT BUỘC: Cho phép nhận và gửi cookie qua lại
-  })
+  }),
 );
 
 // 2. Đọc dữ liệu JSON gửi lên
 app.use(express.json());
 
 // 3. Kích hoạt cookieParser để NodeJS có thể đọc được cookie từ Frontend gửi lên
-app.use(cookieParser()); 
+app.use(cookieParser());
 
 // ==================== KẾT NỐI MONGODB ====================
 mongoose
@@ -33,8 +33,7 @@ mongoose
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/products", require("./routes/productRoutes"));
 app.use("/api/orders", require("./routes/orderRoutes"));
-app.use("/api/customers",require("./routes/customerRoutes"))
-
+app.use("/api/customers", require("./routes/customerRoutes"));
 
 // ==================== KHỞI CHẠY SERVER ====================
 const PORT = process.env.PORT || 5000;
